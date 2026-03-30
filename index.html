@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Chuva Digital com Poças</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #010105; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let width, height, groundY;
+        const particles = [];
+        const waterDrops = []; // Gotas que saltam
+        const ripples = [];    // Ondulações da poça
+        
+        const cloudPos = { x: window.innerWidth / 2, y: 80 };
+        const mouse = { x: window.innerWidth / 2 };
+
+        const characters = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        const cyanNeon = '#00e5ff'; 
+        const blueRipple = '#0066ff'; // Azul mais escuro para a poça
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            groundY = height * 0.88; // Chão sutilmente mais baixo
+        }
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', (e) => { mouse.x = e.clientX; });
+
+        resize();
+
+        // Classe para a animação da Ondulação da Poça (Ripple)
+        class Ripple {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radiusX = 2;   // Começa pequena
+                this.radiusY = 0.5; // Elipse achatada
+                this.opacity = 0.6;
+                this.growSpeed = 1.5;
+                this.fadeSpeed = 0.015;
+                this.lineWidth = 2;
+            }
+
+            update() {
+                this.radiusX += this.growSpeed;
+                this.radiusY += this.growSpeed * 0.25; // Mantém achatada
+                this.opacity -= this.fadeSpeed;
+                this.lineWidth *= 0.98; // Linha afina
+            }
+
+            draw() {
+                if (this.opacity <= 0) return;
+                ctx.save();
+                ctx.beginPath();
+                // Desenha uma elipse para simular perspectiva no chão
+                ctx.ellipse(this.x, this.y, this.radiusX, this.radiusY, 0, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(0, 102, 255, ${this.opacity})`; // Azul Poça
+                ctx.lineWidth = this.lineWidth;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        // Classe para as gotinhas de água que saltam do impacto
+        class WaterDrop {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 4; // Espalha pros lados
+                this.vy = (Math.random() * -4) - 2;  // Salto pra cima
+                this.gravity = 0.2;
+                this.opacity = 1;
+                this.size = Math.random() * 2 + 1;
+            }
+
+            update() {
+                this.vy += this.gravity;
+                this.x += this.vx;
+                this.y += this.vy;
+                this.opacity -= 0.03;
+            }
+
+            draw() {
+                ctx.fillStyle = `rgba(0, 229, 255, ${this.opacity})`; // Ciano Neon
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        class Particle {
+            constructor() {
+                this.reset(true);
+            }
+
+            reset(initial = false) {
+                const range = 100; 
+                this.x = cloudPos.x + (Math.random() - 0.5) * range;
+                this.y = initial ? Math.random() * groundY : cloudPos.y + 20;
+                this.char = characters[Math.floor(Math.random() * characters.length)];
+                this.speed = Math.random() * 4 + 5;
+                this.fontSize = Math.floor(Math.random() * 5) + 16;
+                this.opacity = Math.random() * 0.5 + 0.5;
+            }
+
+            update() {
+                let oldY = this.y;
+                this.y += this.speed;
+
+                // COLISÃO COM O CHÃO
+                if (oldY < groundY && this.y >= groundY) {
+                    this.createImpactEffects();
+                }
+
+                if (this.y > height + 50) {
+                    this.reset();
+                }
+            }
+
+            createImpactEffects() {
+                // 1. Cria a Poça (Ripple)
+                ripples.push(new Ripple(this.x, groundY));
+
+                // 2. Cria Gotas que saltam (Water Drops)
+                const numDrops = Math.floor(Math.random() * 3) + 3;
+                for (let i = 0; i < numDrops; i++) {
+                    waterDrops.push(new WaterDrop(this.x, groundY));
+                }
+            }
+
+            draw() {
+                ctx.font = `bold ${this.fontSize}px monospace`;
+                
+                // Letra caindo (Ciano Neon com Glow)
+                if (this.y < groundY) {
+                    ctx.shadowBlur = 12;
+                    ctx.shadowColor = cyanNeon;
+                    ctx.fillStyle = `rgba(0, 229, 255, ${this.opacity})`;
+                    ctx.fillText(this.char, this.x, this.y);
+                    ctx.shadowBlur = 0;
+                }
+
+                // Reflexo sutil no chão (Azul)
+                if (this.y >= groundY) {
+                    let dist = this.y - groundY;
+                    let refOpacity = Math.max(0, (this.opacity * 0.2) - dist / 120);
+                    if (refOpacity > 0) {
+                        ctx.save();
+                        ctx.translate(0, groundY * 2);
+                        ctx.scale(1, -1);
+                        ctx.fillStyle = `rgba(0, 80, 255, ${refOpacity})`;
+                        ctx.fillText(this.char, this.x, this.y);
+                        ctx.restore();
+                    }
+                }
+            }
+        }
+
+        function drawCloud(x, y) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(180, 230, 255, 0.8)';
+            ctx.filter = 'blur(18px)'; // Nuvem mais suave
+            ctx.beginPath();
+            ctx.arc(x, y, 48, 0, Math.PI * 2);
+            ctx.arc(x + 55, y + 5, 35, 0, Math.PI * 2);
+            ctx.arc(x - 50, y + 5, 32, 0, Math.PI * 2);
+            ctx.arc(x + 20, y - 28, 30, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        // Quantidade de letras caindo
+        for (let i = 0; i < 90; i++) {
+            particles.push(new Particle());
+        }
+
+        function animate() {
+            // Fundo com rastro (Motion blur)
+            ctx.fillStyle = 'rgba(1, 1, 5, 0.25)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Suavização do seguimento do mouse
+            cloudPos.x += (mouse.x - cloudPos.x) * 0.12;
+
+            // Linha do chão bem tênue
+            ctx.strokeStyle = 'rgba(0, 180, 255, 0.05)';
+            ctx.beginPath();
+            ctx.moveTo(0, groundY);
+            ctx.lineTo(width, groundY);
+            ctx.stroke();
+
+            // 1. Desenha a Nuvem
+            drawCloud(cloudPos.x, cloudPos.y);
+
+            // 2. Atualiza e desenha as Ondulações da Poça (Ripples)
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                ripples[i].update();
+                ripples[i].draw();
+                if (ripples[i].opacity <= 0) ripples.splice(i, 1);
+            }
+
+            // 3. Atualiza e desenha as Gotinhas que saltam
+            for (let i = waterDrops.length - 1; i >= 0; i--) {
+                waterDrops[i].update();
+                waterDrops[i].draw();
+                if (waterDrops[i].opacity <= 0) waterDrops.splice(i, 1);
+            }
+
+            // 4. Atualiza e desenha as Letras Caindo/Reflexos
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
